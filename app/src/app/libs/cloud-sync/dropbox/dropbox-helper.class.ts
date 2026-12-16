@@ -1,5 +1,6 @@
 import { CloudSyncBase, SupportedCloud } from 'app/cross-refs-exports'
 import { CloudSyncTable } from 'app/libs/cloud-sync/cloud-sync.const'
+import { getDropboxSwitchLabels } from 'app/libs/cloud-sync/dropbox/dropbox-account.function'
 import { DropboxErrorCode, DropboxSyncError, getDropboxErrorMessage } from 'app/libs/cloud-sync/dropbox/dropbox-error.class'
 import { dropboxPathForProject, parseProjectFile } from 'app/libs/cloud-sync/dropbox/dropbox-files.function'
 import { DROPBOX_CLIENT_ID, DROPBOX_PROJECTS_FOLDER, DROPBOX_REMOTE_ID, DROPBOX_SCOPES } from 'app/libs/cloud-sync/dropbox/dropbox.const'
@@ -7,6 +8,7 @@ import { RESERVED_AUDS_KEYS } from 'app/models/project/project.declarations'
 import { SyncState } from 'app/state/sync/sync-state.class'
 import { Dropbox, DropboxAuth } from 'dropbox'
 import { liveQuery } from 'dexie'
+import type { IDropboxSwitchLabels } from 'app/libs/cloud-sync/dropbox/dropbox-account.function'
 import type { IDropboxAccountData, IDropboxFileLink, IDropboxTokens } from 'app/libs/cloud-sync/dropbox/dropbox.const'
 import type { TAnitaUniversalDataStorage } from 'app/models/project/project.declarations'
 import type { files } from 'dropbox'
@@ -26,8 +28,8 @@ interface IPendingAuth {
 export interface ICompletedDropboxLogin {
   accountName: string
   linkProjectId?: string
-  /** Set when this device was connected to another Dropbox account. */
-  previousAccountName?: string
+  /** Set when this device was connected to another Dropbox account: how to call the two accounts. */
+  accountSwitch?: IDropboxSwitchLabels
   /** Stores the connection on this device. */
   commit: () => Promise<void>
 }
@@ -160,7 +162,7 @@ export class DropboxHelper extends CloudSyncBase<SupportedCloud.DROPBOX> {
     return {
       accountName: accountData.account_name ?? 'your Dropbox account',
       linkProjectId: pending.linkProjectId,
-      previousAccountName: switched ? (previous?.account_name ?? previous?.email ?? 'another account') : undefined,
+      accountSwitch: switched ? getDropboxSwitchLabels(await this.withTeamName(previous), accountData) : undefined,
       commit: async () => {
         this.resetClient()
         await this.storeDataForService(accountData, DROPBOX_REMOTE_ID)
@@ -187,13 +189,28 @@ export class DropboxHelper extends CloudSyncBase<SupportedCloud.DROPBOX> {
     }
   }
 
-  private static async readAccountInfo (dbx: Dropbox): Promise<Pick<IDropboxAccountData, 'account_name' | 'email'>> {
+  private static async readAccountInfo (dbx: Dropbox): Promise<Pick<IDropboxAccountData, 'account_name' | 'email' | 'team_name'>> {
     try {
       const account = (await dbx.usersGetCurrentAccount()).result
-      return { account_name: account.name.display_name, email: account.email }
+      return { account_name: account.name.display_name, email: account.email, team_name: account.team?.name ?? null }
     } catch {
       // Connections made before the account name was read lack the permission: the name is optional.
       return {}
+    }
+  }
+
+  /**
+   * Reads the team of the stored account, for connections made before the app saved it.
+   */
+  private async withTeamName (account: IDropboxAccountData): Promise<IDropboxAccountData> {
+    if (account.team_name !== undefined) {
+      return account
+    }
+    try {
+      return { ...account, ...await DropboxHelper.readAccountInfo(await this.getClient()) }
+    } catch {
+      // The session of the previous account has expired: the team stays unknown.
+      return account
     }
   }
 

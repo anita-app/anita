@@ -48,6 +48,8 @@ export interface IDropboxAccountData extends IDropboxTokens {
   expires_at?: number
   account_name?: string
   email?: string
+  /** Name of the team (workspace) of the account, null for personal accounts. Missing if never read. */
+  team_name?: string | null
   /** Set when the tokens are no longer valid and the user must log in again. */
   needsReauth?: boolean
 }

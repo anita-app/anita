@@ -191,7 +191,7 @@ interface IDropboxAuthState {
 }
 
 const finishDropboxLogin = async (login: ICompletedDropboxLogin, setState: (state: IDropboxAuthState) => void) => {
-  if (login.previousAccountName) {
+  if (login.accountSwitch) {
     await DropboxSync.onAccountSwitched()
   }
   await login.commit()
@@ -225,7 +225,7 @@ const DropboxAuthResult: FC<{ code?: string; state?: string; error?: string }> =
     const complete = async () => {
       try {
         const login = await DropboxHelper.instance.completeLogin(props.code!, props.state)
-        if (login.previousAccountName) {
+        if (login.accountSwitch) {
           setState({ status: 'confirmSwitch', login })
           return
         }
@@ -249,8 +249,9 @@ const DropboxAuthResult: FC<{ code?: string; state?: string; error?: string }> =
     )
   }
 
-  if (state.status === 'confirmSwitch' && state.login) {
+  if (state.status === 'confirmSwitch' && state.login?.accountSwitch) {
     const login = state.login
+    const { previous, current } = state.login.accountSwitch
     const handleContinue = () => {
       setState({ status: 'working' })
       finishDropboxLogin(login, setState).catch(error => setState({ status: 'error', message: getDropboxErrorMessage(error) }))
@@ -261,8 +262,8 @@ const DropboxAuthResult: FC<{ code?: string; state?: string; error?: string }> =
         title="Switch Dropbox account?"
         icon="logoDropbox"
       >
-        <p className="leading-relaxed mb-3">This device was connected to the Dropbox of {login.previousAccountName}, and you have now logged in as {login.accountName}.</p>
-        <p className="leading-relaxed mb-3">If you continue, the projects synced with the Dropbox of {login.previousAccountName} stop syncing and stay on this device as local projects. Nothing is deleted from Dropbox.</p>
+        <p className="leading-relaxed mb-3">This device was connected to the Dropbox of {previous}, and you have now logged in as {current}.</p>
+        <p className="leading-relaxed mb-3">If you continue, the projects synced with the Dropbox of {previous} stop syncing and stay on this device as local projects. Nothing is deleted from Dropbox.</p>
         <div className="flex justify-center flex-wrap gap-y-2">
           <Button
             id="cancelSwitch"
@@ -274,7 +275,7 @@ const DropboxAuthResult: FC<{ code?: string; state?: string; error?: string }> =
           />
           <Button
             id="confirmSwitch"
-            label={`Continue as ${login.accountName}`}
+            label={`Continue as ${current}`}
             type={Type.primary}
             size="lg"
             onClick={handleContinue}
